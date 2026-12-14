@@ -1,6 +1,7 @@
 import { DurationField, toMilliseconds, type Duration } from '@/components/shared/DurationField';
 import { useEffect, useRef, useState } from 'react';
 import { useTimerEngine } from '@/hooks/useTimerEngine';
+import { Roller } from '@/components/TimerDisplay/Readout';
 import { TimerDisplay } from '@/components/TimerDisplay';
 import { NumberField } from '@/components/shared/NumberField';
 import { prepareAudio, playComplete } from '@/utils/audio';
@@ -18,14 +19,20 @@ function workoutLength(ms: number) {
   );
 }
 
-export default function IntervalView({ active, sound }: { active: boolean; sound: boolean }) {
-  const clock = useTimerEngine();
+export default function useInterval(active: boolean, sound: boolean, enteredAt: number) {
   const [work, setWork] = useState<Duration>({ amount: 20, unit: 'sec' });
   const [rest, setRest] = useState<Duration>({ amount: 10, unit: 'sec' });
   const [rounds, setRounds] = useState(8);
   const [previewPhase, setPreviewPhase] = useState<Phase>('Work');
   const workMs = toMilliseconds(work);
   const restMs = toMilliseconds(rest);
+  const shortPhase = workMs <= 1000 || (restMs > 0 && restMs <= 1000);
+  const clock = useTimerEngine(enteredAt, {
+    workMs,
+    restMs,
+    step: active && shortPhase ? 100 : 1000,
+    backgroundStep: 1000,
+  });
   const cycle = workMs + restMs;
   const total = rounds * cycle;
   const round = Math.min(rounds, Math.floor(clock.elapsed / cycle) + 1);
@@ -63,6 +70,7 @@ export default function IntervalView({ active, sound }: { active: boolean; sound
           : 'Ready';
   return (
     <TimerDisplay
+      mode="interval"
       label={complete ? 'Workout complete' : phase + ' interval'}
       ms={remaining}
       dialDuration={phaseDuration}
@@ -104,7 +112,9 @@ export default function IntervalView({ active, sound }: { active: boolean; sound
         <NumberField label="Rounds" value={rounds} min={1} disabled={isRunning} onChange={setRounds} />
         <div className="workout-total">
           <span className="setting-label">Workout total</span>
-          <span>{workoutLength(total)}</span>
+          <span>
+            <Roller value={workoutLength(total)} />
+          </span>
         </div>
       </div>
     </TimerDisplay>

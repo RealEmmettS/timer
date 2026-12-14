@@ -4,15 +4,27 @@ import { createElement, useState } from 'react';
 import { Moon, Sun, Volume2, VolumeX } from 'lucide-react';
 import { ModeSwitcher, type Mode } from '@/components/shared/ModeSwitcher';
 import { DurationUnitProvider } from '@/components/shared/DurationField';
-import CountdownView from '@/components/modes/CountdownView';
-import StopwatchView from '@/components/modes/StopwatchView';
-import IntervalView from '@/components/modes/IntervalView';
+import useCountdown from '@/components/modes/CountdownView';
+import useStopwatch from '@/components/modes/StopwatchView';
+import useInterval from '@/components/modes/IntervalView';
 import InteractiveGridBackground from '@/components/InteractiveGridBackground';
 import { prepareAudio } from '@/utils/audio';
 import { hapticSelection } from '@/utils/haptics';
 
+// The three clocks keep their own state. Returning one TimerDisplay at the
+// same React position lets the real instrument stay mounted through a switch.
+function Instrument({ mode, enteredAt, sound }: { mode: Mode; enteredAt: number; sound: boolean }) {
+  const countdown = useCountdown(mode === 'countdown', sound, enteredAt);
+  const stopwatch = useStopwatch(mode === 'stopwatch', enteredAt);
+  const interval = useInterval(mode === 'interval', sound, enteredAt);
+  return countdown ?? stopwatch ?? interval;
+}
+
 export default function Home() {
-  const [mode, setMode] = useState<Mode>('countdown');
+  const [selection, select] = useState<{ mode: Mode; enteredAt: number }>({
+    mode: 'countdown',
+    enteredAt: 0,
+  });
   const [sound, setSound] = useState(true);
 
   function toggleTheme() {
@@ -49,7 +61,8 @@ export default function Home() {
                 setSound(!sound);
               }}
             >
-              {sound ? <Volume2 /> : <VolumeX />}
+              <Volume2 className="sound-on" />
+              <VolumeX className="sound-off" />
             </button>
             <button
               type="button"
@@ -64,11 +77,12 @@ export default function Home() {
         </div>
       </header>
       <div className="workbench">
-        <ModeSwitcher activeMode={mode} onChange={setMode} />
+        <ModeSwitcher
+          activeMode={selection.mode}
+          onChange={(mode) => select({ mode, enteredAt: Date.now() })}
+        />
         <DurationUnitProvider>
-          <CountdownView active={mode === 'countdown'} sound={sound} />
-          <StopwatchView active={mode === 'stopwatch'} />
-          <IntervalView active={mode === 'interval'} sound={sound} />
+          <Instrument {...selection} sound={sound} />
         </DurationUnitProvider>
       </div>
     </main>

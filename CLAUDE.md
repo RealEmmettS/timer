@@ -1,8 +1,8 @@
 # SHAUGHV Timer
 
-Run `npm run dev` for development, `npm run lint` for ESLint, and `npm run build` for the production build and TypeScript check. No test framework is configured.
+Run `npm run dev` for development, `npm run lint` for ESLint, and `npm run build` for the production build and TypeScript check. Run the scale and worker tests with `node --test tests/timer.test.mjs` on Node 24.
 
-The Next.js App Router page owns mode selection, sound, and theme controls. All three mode components stay mounted so their timers and alerts survive switching modes. Only the active mode renders its interface.
+The Next.js App Router page owns mode selection, sound, and theme controls. Three independent mode hooks retain timers and alerts. The active hook returns a shared TimerDisplay at a stable React position so the dial and controls stay mounted.
 
 `src/hooks/useTimerEngine.ts` tracks the elapsed time against an absolute timestamp. The worker in `public/timer.worker.js` schedules display updates. Keep the fast refresh local to the visible stopwatch. Record laps and pauses from the clock instead of the most recent paint.
 

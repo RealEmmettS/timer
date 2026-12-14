@@ -1,7 +1,10 @@
-import { useEffect, useEffectEvent, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
 import { Flag, Pause, Play, RotateCcw } from 'lucide-react';
 import { hapticMedium, hapticRigid, hapticSoft, hapticWarning } from '@/utils/haptics';
 
+import { Readout, Roller } from './Readout';
+import { Panel } from './Panel';
+import type { Mode } from '../shared/ModeSwitcher';
 import { Dial, type DialHandle, type IntervalBeat } from './Dial';
 
 export function formatTime(ms: number, fraction = false, roundUp = false) {
@@ -14,6 +17,8 @@ export function formatTime(ms: number, fraction = false, roundUp = false) {
 }
 
 type Props = {
+  mode: Mode;
+  laps?: number;
   label: string;
   ms: number;
   status: string;
@@ -32,6 +37,8 @@ type Props = {
 };
 
 export function TimerDisplay({
+  mode,
+  laps = 0,
   label,
   ms,
   status,
@@ -50,7 +57,7 @@ export function TimerDisplay({
 }: Props) {
   const dial = useRef<DialHandle>(null);
   const time = formatTime(ms, fraction, !fraction && !overtime);
-  const [whole, decimal] = time.split('.');
+  const action = isRunning ? 'Pause' : complete ? 'Done' : elapsed ? 'Resume' : 'Start';
   const toggle = () => {
     if (complete) return;
     (isRunning ? hapticSoft : hapticMedium)();
@@ -77,34 +84,15 @@ export function TimerDisplay({
   }, []);
   return (
     <section className="instrument" aria-label={label}>
-      <div
-        className="face"
-        data-running={isRunning}
-        data-ready={!isRunning && !elapsed}
-        data-adaptive={dialDuration !== undefined}
-      >
+      <div className="face" data-mode={mode}>
         <div className="face-body">
-          <h2 className="face-title">{label}</h2>
-          <div className="readout-wrap">
-            <div
-              className="readout"
-              role="timer"
-              aria-live="off"
-              style={
-                { '--time-chars': whole.length + (decimal ? 1.6 : 0) + (overtime ? 0.6 : 0) } as CSSProperties
-              }
-            >
-              {overtime && <small>+</small>}
-              {whole.slice(0, -2)}
-              <span className="seconds" key={whole}>
-                {whole.slice(-2)}
-              </span>
-              {decimal && <small>.{decimal}</small>}
-            </div>
-          </div>
+          <h2 className="face-title">
+            <Roller value={label} />
+          </h2>
+          <Readout time={time} overtime={overtime} />
           <div className="status" data-active={isRunning} data-alert={overtime} role="status">
             <i aria-hidden="true" />
-            {status}
+            <Roller value={status} />
           </div>
           <div className="actions">
             <button
@@ -114,8 +102,11 @@ export function TimerDisplay({
               disabled={complete}
               aria-keyshortcuts="Space"
             >
-              {isRunning ? <Pause /> : <Play />}
-              {isRunning ? 'Pause' : complete ? 'Done' : elapsed ? 'Resume' : 'Start'}
+              <span className="play-icon" data-playing={isRunning}>
+                <Play />
+                <Pause />
+              </span>
+              <Roller value={action} />
               <kbd aria-hidden="true">Space</kbd>
             </button>
             <button
@@ -132,27 +123,26 @@ export function TimerDisplay({
               <RotateCcw />
               Reset
             </button>
-            {onLap && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={!isRunning}
-                onClick={() => {
-                  hapticRigid();
-                  onLap();
-                }}
-              >
-                <Flag />
-                Lap
-              </button>
-            )}
+            <button
+              type="button"
+              className="secondary"
+              data-lap=""
+              aria-hidden={!onLap}
+              disabled={!isRunning || !onLap}
+              onClick={() => {
+                hapticRigid();
+                onLap?.();
+              }}
+            >
+              <Flag />
+              Lap
+            </button>
           </div>
         </div>
         <div className="dial-well">
           <Dial
             ref={dial}
             running={isRunning}
-            atStart={!elapsed && !isRunning}
             ms={dialDuration === undefined ? Math.floor(ms / 1000) * 1000 : ms}
             duration={dialDuration}
             interval={interval}
@@ -162,7 +152,9 @@ export function TimerDisplay({
           <span style={{ transform: `scaleX(${Math.max(0, Math.min(1, progress))})` }} />
         </div>
       </div>
-      {children}
+      <Panel panel={mode === 'stopwatch' && !laps ? 'empty' : mode} rows={laps}>
+        {children}
+      </Panel>
     </section>
   );
 }

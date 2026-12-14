@@ -5,10 +5,14 @@ import { DurationField, toMilliseconds, type Duration } from '@/components/share
 import { playComplete, prepareAudio } from '@/utils/audio';
 import { hapticSelection, hapticSuccess } from '@/utils/haptics';
 
-export default function CountdownView({ active, sound }: { active: boolean; sound: boolean }) {
-  const clock = useTimerEngine();
+export default function useCountdown(active: boolean, sound: boolean, enteredAt: number) {
   const [setting, setSetting] = useState<Duration>({ amount: 5, unit: 'min' });
   const duration = toMilliseconds(setting);
+  const clock = useTimerEngine(enteredAt, {
+    workMs: duration,
+    step: active && duration > 0 && duration <= 1000 ? 100 : 1000,
+    backgroundStep: 1000,
+  });
   const unitName = { sec: 'second', min: 'minute', hr: 'hour' }[setting.unit];
   const remaining = duration - clock.elapsed;
   const signaled = useRef(false);
@@ -23,6 +27,7 @@ export default function CountdownView({ active, sound }: { active: boolean; soun
   if (!active) return null;
   return (
     <TimerDisplay
+      mode="countdown"
       label="Time remaining"
       ms={Math.abs(remaining)}
       dialDuration={duration}

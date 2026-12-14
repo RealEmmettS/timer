@@ -11,13 +11,15 @@ A countdown, stopwatch, and interval timer for the browser. Each mode keeps its 
 
 ## Development
 
-Run `npm ci`, then `npm run dev`. Check changes with `npm run lint` and `npm run build`.
+Run `npm ci`, then `npm run dev`. Check changes with `npm run lint` and `npm run build`. Run the scale and worker tests with `node --test tests/timer.test.mjs` on Node 24.
 
 ## Timing and motion
 
 Each mode owns an instance of `useTimerEngine`. Elapsed time comes from the start timestamp. The worker schedules updates aligned to that timestamp. Idle timers have no worker, and an offscreen stopwatch keeps time without refreshing its display. Browsers may defer alarms while a device sleeps.
 
-The dial, buttons, and lap list use short CSS transitions. The pointer-driven grid is confined to the uncovered workspace and has no idle animation loop.
+The three modes share one mounted watch. A mode change sweeps the hand to its new position, rolls the changed digits, and adjusts the controls and panel below. Changing a duration also recalibrates the marks when the scale changes. For example, the 30-minute face has 30 divisions and the 60-minute face has 60. Both mark every fifth minute. The operating system’s reduced-motion setting makes these changes immediate.
+
+The pointer-driven grid is confined to the uncovered workspace and has no idle animation loop.
 
 ## License
 
