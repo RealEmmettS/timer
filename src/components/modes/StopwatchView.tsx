@@ -1,9 +1,26 @@
-import { memo, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { animate } from '../TimerDisplay/motion';
 import { useTimerEngine } from '@/hooks/useTimerEngine';
 import { TimerDisplay, formatTime } from '@/components/TimerDisplay';
 
 const LapList = memo(function LapList({ laps }: { laps: number[] }) {
-  if (!laps.length) return null;
+  const rows = useRef<HTMLTableSectionElement>(null);
+  const previous = useRef(laps.length);
+  useLayoutEffect(() => {
+    const body = rows.current;
+    const latest = body?.firstElementChild;
+    if (body && latest && laps.length > previous.current) {
+      animate(
+        body,
+        [
+          { transform: `translateY(-${latest.getBoundingClientRect().height}px)` },
+          { transform: 'translateY(0)' },
+        ],
+        250,
+      );
+    }
+    previous.current = laps.length;
+  }, [laps.length]);
   return (
     <div className="lap-scroll">
       <table className="laps">
@@ -15,7 +32,7 @@ const LapList = memo(function LapList({ laps }: { laps: number[] }) {
             <th>Total</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={rows}>
           {laps
             .map((time, i) => (
               <tr key={i}>
@@ -31,12 +48,14 @@ const LapList = memo(function LapList({ laps }: { laps: number[] }) {
   );
 });
 
-export default function StopwatchView({ active }: { active: boolean }) {
-  const clock = useTimerEngine(active ? 50 : 0, 0);
+export default function useStopwatch(active: boolean, enteredAt: number) {
+  const clock = useTimerEngine(enteredAt, { step: active ? 50 : 0, backgroundStep: 0 });
   const [laps, setLaps] = useState<number[]>([]);
   if (!active) return null;
   return (
     <TimerDisplay
+      mode="stopwatch"
+      laps={laps.length}
       label="Elapsed time"
       ms={clock.elapsed}
       progress={(clock.elapsed % 60000) / 60000}
@@ -54,7 +73,7 @@ export default function StopwatchView({ active }: { active: boolean }) {
         setLaps((prev) => [...prev, time]);
       }}
     >
-      <LapList laps={laps} />
+      {laps.length > 0 && <LapList laps={laps} />}
     </TimerDisplay>
   );
 }

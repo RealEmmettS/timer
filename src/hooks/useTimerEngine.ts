@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export function useTimerEngine(step = 1000, backgroundStep = step) {
+type Schedule = {
+  step?: number;
+  backgroundStep?: number;
+  workMs?: number;
+  restMs?: number;
+};
+
+export function useTimerEngine(
+  enteredAt: number,
+  { step = 1000, backgroundStep = step, workMs, restMs }: Schedule,
+) {
   const [elapsed, setElapsed] = useState(0);
   const [origin, setOrigin] = useState<number | null>(null);
   const saved = useRef(0);
@@ -16,7 +26,7 @@ export function useTimerEngine(step = 1000, backgroundStep = step) {
     const worker = new Worker('/timer.worker.js');
     function schedule() {
       const interval = document.hidden ? backgroundStep : step;
-      worker.postMessage({ action: interval ? 'START' : 'STOP', interval, origin });
+      worker.postMessage({ action: interval ? 'START' : 'STOP', interval, origin, workMs, restMs });
     }
     worker.onmessage = () => {
       if (originRef.current === origin) setElapsed(readElapsed());
@@ -27,7 +37,7 @@ export function useTimerEngine(step = 1000, backgroundStep = step) {
       document.removeEventListener('visibilitychange', schedule);
       worker.terminate();
     };
-  }, [origin, step, backgroundStep, readElapsed]);
+  }, [origin, step, backgroundStep, readElapsed, workMs, restMs]);
 
   const start = () => {
     if (originRef.current !== null) return;
@@ -41,7 +51,9 @@ export function useTimerEngine(step = 1000, backgroundStep = step) {
     setElapsed(time);
   }, []);
   return {
-    elapsed,
+    // The stopwatch worker sleeps offscreen. Render the current reading on
+    // the first frame back, before its first message can arrive.
+    elapsed: origin === null ? elapsed : Math.max(elapsed, enteredAt - origin),
     isRunning: origin !== null,
     start,
     readElapsed,

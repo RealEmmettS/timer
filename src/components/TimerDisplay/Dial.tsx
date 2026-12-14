@@ -3,74 +3,51 @@ import {
   useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
   type Ref,
 } from 'react';
+import { animate, canAnimate, glide, settle } from './motion';
+import { watchScale, type Scale } from './scale';
 
-const SECOND = 1000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
+export type IntervalBeat = { phase: 'Work' | 'Rest'; round: number };
+type Direction = 'clockwise' | 'counterclockwise';
+export type DialHandle = { prepareReset: (direction: Direction) => void };
 
-const watchSpans = [
-  SECOND,
-  6 * SECOND,
-  12 * SECOND,
-  30 * SECOND,
-  MINUTE,
-  3 * MINUTE,
-  30 * MINUTE,
-  HOUR,
-  2 * HOUR,
-  6 * HOUR,
-  12 * HOUR,
-  24 * HOUR,
-];
-
-function watchSpan(duration: number) {
-  if (duration === 0) return MINUTE;
-  const preset = watchSpans.find((span) => duration <= span);
-  if (preset) return preset;
-  const days = duration / (24 * HOUR);
-  const magnitude = 10 ** Math.floor(Math.log10(days));
-  const step = [1, 2, 5, 10].find((n) => n * magnitude >= days) ?? 10;
-  return step * magnitude * 24 * HOUR;
-}
-
-function faceUnits(span: number): [number, string] {
-  if (span <= SECOND) return [span, 'ms'];
-  if (span <= 3 * MINUTE) return [span / SECOND, 'sec'];
-  if (span <= 2 * HOUR) return [span / MINUTE, 'min'];
-  return [span / HOUR, 'hr'];
-}
-
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
-
-function legend(span: number) {
-  const [amount, unit] = faceUnits(span);
-  return (amount >= 10000 ? compact.format(amount) : amount) + ' ' + unit;
-}
-
-const watchMarks = Array.from({ length: 60 }, (_, i) => (
-  <line
-    key={i}
-    x1="120"
-    x2="120"
-    y1="14"
-    y2={i % 5 === 0 ? 28 : 20}
-    className={i % 5 === 0 ? 'major' : 'minor'}
-    transform={`rotate(${i * 6} 120 120)`}
-  />
-));
-
-function numeral(span: number, hour: number) {
-  const [total] = faceUnits(span);
-  const value = (total * hour) / 12;
-  if (!Number.isInteger(value)) return '';
-  const text = value >= 10000 ? compact.format(value) : String(value);
-  return total === 60 ? text.padStart(2, '0') : text;
-}
+// Keep a stable set of physical slots so CSS can retarget a moving graduation
+// in place. Unused marks fold into the rim toward their nearest neighbour.
+const Marks = memo(function Marks({ ticks, divisions }: Pick<Scale, 'ticks' | 'divisions'>) {
+  const slots = new Map<number, number>();
+  for (let i = 0; i < ticks; i++) slots.set(Math.round((60 * i) / ticks), i);
+  return (
+    <g className="dial-marks">
+      {Array.from({ length: 60 }, (_, slot) => {
+        const mark = slots.get(slot);
+        const major = mark !== undefined && mark % (ticks / divisions) === 0;
+        const target = mark ?? Math.round((slot * ticks) / 60);
+        const angle = (target * 360) / ticks;
+        return (
+          <g key={slot} style={{ transform: `rotate(${angle}deg)`, transitionDelay: `${slot}ms` }}>
+            <line
+              x1="120"
+              x2="120"
+              y1="14"
+              y2="28"
+              className={major ? 'major' : 'minor'}
+              style={{
+                opacity: mark === undefined ? 0 : 1,
+                transform: `scaleY(${mark === undefined ? 0 : major ? 1 : 0.44})`,
+                transitionDelay: `${slot}ms`,
+              }}
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+});
 
 function Register({
   value,
@@ -79,7 +56,6 @@ function Register({
   y,
   className,
   clip,
-  step,
   delay,
   onSettled,
 }: {
@@ -89,7 +65,6 @@ function Register({
   y: number;
   className: string;
   clip: string;
-  step: number;
   delay: number;
   onSettled?: () => void;
 }) {
@@ -107,11 +82,11 @@ function Register({
         <g
           key={value}
           className="dial-roll"
-          style={{ '--roll-step': step + 'px', '--roll-delay': delay + 'ms' } as CSSProperties}
+          style={{ animationDelay: delay + 'ms' }}
           onAnimationEnd={onSettled}
         >
           {previous && (
-            <text y={-step} className={className + ' dial-old-value'} aria-hidden="true">
+            <text className={className + ' dial-old-value'} aria-hidden="true">
               {previous}
             </text>
           )}
@@ -122,172 +97,144 @@ function Register({
   );
 }
 
-type Roll = { previous: number; step: number; onSettled: () => void };
-
-const DialFace = memo(function DialFace({
-  span,
-  adaptive,
-  roll,
-}: {
-  span: number;
-  adaptive: boolean;
-  roll?: Roll;
-}) {
+const DialFace = memo(function DialFace({ scale }: { scale: Scale }) {
   const clip = useId();
-  const labels = [];
-  for (let hour = 0; hour < 12; hour++) {
-    const radians = (hour * Math.PI) / 6;
-    labels.push(
-      <Register
-        key={hour}
-        value={numeral(span, hour)}
-        previous={roll && numeral(roll.previous, hour)}
-        className={hour % 3 === 0 ? 'dial-quarter' : 'dial-subdivision'}
-        x={Number((120 + Math.sin(radians) * 77).toFixed(2))}
-        y={Number((120 - Math.cos(radians) * 77).toFixed(2))}
-        clip={clip}
-        step={roll?.step ?? 0}
-        delay={hour * 5}
-      />,
-    );
+  const [plate, setPlate] = useState<{ current: Scale; previous?: Scale }>({ current: scale });
+  if (plate.current.legend !== scale.legend) {
+    setPlate({ current: scale, previous: canAnimate() ? plate.current : undefined });
   }
+  const previous = plate.previous;
+  const step = previous && previous.span > scale.span ? -26 : 26;
   return (
-    <g className="dial-face">
+    <g className="dial-face" style={{ '--roll-step': step + 'px' } as CSSProperties}>
       <defs>
         <clipPath id={clip}>
-          <rect x="-80" y="-10" width="160" height="20" />
+          <rect x="-73" y="-12" width="146" height="24" />
         </clipPath>
       </defs>
-      <g className="dial-marks">{watchMarks}</g>
-      <g className="dial-labels">{labels}</g>
+      <Marks ticks={scale.ticks} divisions={scale.divisions} />
+      <g className="dial-labels">
+        {scale.labels.map((value, i) => {
+          const radians = (i * Math.PI) / 6;
+          return (
+            <Register
+              key={i}
+              value={value}
+              previous={previous?.labels[i]}
+              className={value.length > 3 ? 'dial-compact' : 'dial-number'}
+              x={Number((120 + Math.sin(radians) * 77).toFixed(2))}
+              y={Number((120 - Math.cos(radians) * 77).toFixed(2))}
+              clip={clip}
+              delay={i * 6}
+            />
+          );
+        })}
+      </g>
       <Register
         className="dial-unit"
-        value={adaptive ? legend(span) : 'sec'}
-        previous={roll && legend(roll.previous)}
+        value={scale.legend}
+        previous={previous?.legend}
         x={120}
-        y={adaptive ? 150 : 157}
+        y={150}
         clip={clip}
-        step={roll?.step ?? 0}
-        delay={65}
-        onSettled={roll?.onSettled}
+        delay={70}
+        onSettled={() => setPlate({ current: scale })}
       />
-      {adaptive && (
-        <text className="dial-per-turn" x="120" y="163">
-          per turn
-        </text>
-      )}
+      <text className="dial-per-turn" x="120" y="166">
+        per turn
+      </text>
     </g>
   );
 });
 
-const ScalePlate = memo(function ScalePlate({
-  span,
-  phase,
-}: {
-  span: number;
-  phase?: IntervalBeat['phase'];
-}) {
-  const [plate, setPlate] = useState<{ span: number; previous: number | null }>({ span, previous: null });
-  if (span !== plate.span) {
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    setPlate({ span, previous: reduce ? null : plate.span });
-  }
-  if (plate.previous === null) return <DialFace span={span} adaptive />;
-  const rollsDown = phase ? phase === 'Rest' : span < plate.previous;
-  const roll = {
-    previous: plate.previous,
-    step: rollsDown ? -22 : 22,
-    onSettled: () => setPlate({ span, previous: null }),
-  };
-  return <DialFace span={span} adaptive roll={roll} />;
-});
-
-export type IntervalBeat = { phase: 'Work' | 'Rest'; round: number };
-
-export type DialHandle = { prepareReset: (direction: 'clockwise' | 'counterclockwise') => void };
+function paintedAngle(hand: SVGGElement) {
+  const pose = hand.getCTM();
+  return pose ? (Math.atan2(pose.b, pose.a) * 180) / Math.PI : 0;
+}
 
 export const Dial = memo(function Dial({
   ref,
   ms,
   duration,
   interval,
-  atStart,
   running,
 }: {
   ref: Ref<DialHandle>;
   ms: number;
   duration?: number;
   interval?: IntervalBeat;
-  atStart: boolean;
   running: boolean;
 }) {
-  const adaptive = duration !== undefined;
-  const span = duration === undefined ? MINUTE : watchSpan(duration);
-  const angle = (ms / span) * 360;
+  const scale = useMemo(() => watchScale(duration), [duration]);
+  const angle = (ms / scale.span) * 360;
+  const [initialAngle] = useState(angle);
+  const setting = interval ? `${interval.round}-${interval.phase}-${duration}` : duration;
   const hand = useRef<SVGGElement>(null);
-  const settingKey = interval ? `${interval.round}-${interval.phase}` : duration;
-  const lastSetting = useRef(settingKey);
-  // Use the short arc for edits and phase changes. Keep full turns when counting overtime.
-  const radians = ((angle % 360) * Math.PI) / 180;
-  const transform = interval || (adaptive && !running)
-    ? `matrix(${Math.cos(radians)}, ${Math.sin(radians)}, ${-Math.sin(radians)}, ${Math.cos(radians)}, 0, 0)`
-    : `rotate(${angle}deg)`;
-  const resetAngle = atStart ? angle : null;
-  const rewind = useRef<{ degrees: number; clockwise: boolean } | null>(null);
-
+  const last = useRef({ angle, setting });
+  const rewind = useRef<Direction | null>(null);
+  const sweep = useRef<Animation | undefined>(undefined);
   useImperativeHandle(
     ref,
     () => ({
       prepareReset(direction) {
-        // Sample the painted angle so Reset can interrupt an in-flight sweep.
-        const pose = hand.current?.getCTM();
-        if (!pose) return;
-        const degrees = ((Math.atan2(pose.b, pose.a) * 180) / Math.PI + 360) % 360;
-        rewind.current = { degrees, clockwise: direction === 'clockwise' };
+        rewind.current = direction;
       },
     }),
     [],
   );
 
+  // Sample the actual painted pose before replacing the transform. A second
+  // edit, reset or mode switch can arrive halfway through the previous sweep.
   useLayoutEffect(() => {
-    if (settingKey === undefined) return;
-    const changed = lastSetting.current !== settingKey;
-    hand.current?.classList.toggle('dial-indexing', changed && rewind.current === null);
-    lastSetting.current = settingKey;
-  }, [settingKey, angle, running]);
-
-  useLayoutEffect(() => {
-    const pose = rewind.current;
-    rewind.current = null;
     const element = hand.current;
-    if (resetAngle === null || !pose || !element) return;
-    const distance = (pose.degrees - resetAngle + 360) % 360;
-    const atTarget = Math.min(distance, 360 - distance) < 0.01;
-    const offset = atTarget ? 0 : pose.clockwise ? distance - 360 : distance;
-    element.style.setProperty('--rewind-from', resetAngle + offset + 'deg');
-    element.style.setProperty('--rewind-to', resetAngle + 'deg');
-    const durationMs = offset === 0 ? 0 : Math.round(240 + Math.abs(offset) * 1.2);
-    element.style.setProperty('--rewind-duration', durationMs + 'ms');
-    element.classList.add('dial-rewinding');
-    return () => element.classList.remove('dial-rewinding');
-  }, [resetAngle, settingKey, span]);
+    if (!element) return;
+    const previous = last.current;
+    const direction = rewind.current;
+    rewind.current = null;
+    last.current = { angle, setting };
+    const changed = previous.setting !== setting;
+    if (!direction && !changed && previous.angle === angle) return;
+    const from = paintedAngle(element);
+    const clockwise = (((angle - from) % 360) + 360) % 360;
+    let distance = clockwise > 180 ? clockwise - 360 : clockwise;
+    let durationMs = 440;
+    let easing = settle;
+    const fast = running && scale.span <= 1000;
+    if (direction) {
+      if (Math.abs(distance) > 0.01) distance = direction === 'clockwise' ? clockwise : clockwise - 360;
+      durationMs = 240 + Math.abs(distance) * 1.2;
+      easing = glide;
+    } else if (!changed && (fast || (!sweep.current?.pending && sweep.current?.playState !== 'running'))) {
+      // Preserve whole turns on short running scales and in overtime.
+      if (running && Math.abs(angle - previous.angle) >= 180 && Math.abs(angle - previous.angle) <= 360) {
+        distance = angle - previous.angle;
+      }
+      durationMs = fast ? 100 : 150;
+      easing = fast ? 'linear' : glide;
+    }
+    sweep.current?.cancel();
+    element.style.transform = `rotate(${angle}deg)`;
+    if (Math.abs(distance) < 0.01) return;
+    sweep.current = animate(
+      element,
+      [{ transform: `rotate(${from}deg)` }, { transform: `rotate(${from + distance}deg)` }],
+      durationMs,
+      easing,
+    );
+  }, [angle, setting, running, scale.span]);
 
   return (
     <svg
       className="dial"
       viewBox="0 0 240 240"
-      role={adaptive ? 'img' : undefined}
-      aria-hidden={adaptive ? undefined : true}
-      aria-label={adaptive ? legend(span) + ' per turn' : undefined}
+      role={duration !== undefined ? 'img' : undefined}
+      aria-hidden={duration === undefined ? true : undefined}
+      aria-label={duration !== undefined ? scale.legend + ' per turn' : undefined}
     >
       <circle className="dial-rim" cx="120" cy="120" r="116" />
       <circle className="dial-track" cx="120" cy="120" r="89" />
-      {adaptive ? (
-        <ScalePlate span={span} phase={interval?.phase} />
-      ) : (
-        <DialFace span={span} adaptive={false} />
-      )}
-      <g ref={hand} className="dial-hand" data-interval={!!interval} style={{ transform }}>
+      <DialFace scale={scale} />
+      <g ref={hand} className="dial-hand" style={{ transform: `rotate(${initialAngle}deg)` }}>
         <path className="needle" d="M119 21 Q120 17 121 21 L123 133 Q120 138 117 133Z" />
       </g>
       <circle className="pin" cx="120" cy="120" r="7" />
