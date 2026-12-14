@@ -37,7 +37,22 @@ const OptionalPart = memo(function OptionalPart({
 }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
-    if (value) ref.current!.dataset.imprint = value;
+    const node = ref.current!;
+    if (value) {
+      node.dataset.imprint = value;
+      return;
+    }
+    if (!node.dataset.imprint) return;
+    // Discard the old glyphs once they have faded, including when motion
+    // is disabled or the switch is interrupted.
+    const clear = () => {
+      if (node.dataset.show === 'false') delete node.dataset.imprint;
+    };
+    const fade = node.getAnimations().find((animation) =>
+      animation instanceof CSSTransition && animation.transitionProperty === 'opacity',
+    );
+    if (fade) fade.finished.then(clear, clear);
+    else clear();
   }, [value]);
   return (
     <span ref={ref} className={part} data-show={!!value} aria-hidden="true">
