@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { animate } from '../TimerDisplay/motion';
+import { playCue, prepareAudio } from '@/utils/audio';
 import { useTimerEngine } from '@/hooks/useTimerEngine';
 import { TimerDisplay, formatTime } from '@/components/TimerDisplay';
 
@@ -63,7 +64,13 @@ export default function useStopwatch(active: boolean, enteredAt: number) {
       elapsed={clock.elapsed}
       isRunning={clock.isRunning}
       status={clock.isRunning ? 'Timing' : clock.elapsed ? 'Paused' : 'Ready'}
-      onToggle={clock.isRunning ? clock.pause : clock.start}
+      onToggle={() => {
+        if (clock.isRunning) clock.pause();
+        else {
+          prepareAudio();
+          clock.start();
+        }
+      }}
       onReset={() => {
         clock.reset();
         setLaps([]);
@@ -71,6 +78,7 @@ export default function useStopwatch(active: boolean, enteredAt: number) {
       onLap={() => {
         const time = clock.readElapsed();
         setLaps((prev) => [...prev, time]);
+        playCue('lap');
       }}
     >
       {laps.length > 0 && <LapList laps={laps} />}

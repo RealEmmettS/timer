@@ -4,7 +4,7 @@ import { useTimerEngine } from '@/hooks/useTimerEngine';
 import { Roller } from '@/components/TimerDisplay/Readout';
 import { TimerDisplay } from '@/components/TimerDisplay';
 import { NumberField } from '@/components/shared/NumberField';
-import { prepareAudio, playComplete } from '@/utils/audio';
+import { prepareAudio, playCue } from '@/utils/audio';
 import { hapticNudge, hapticSuccess } from '@/utils/haptics';
 
 type Phase = 'Work' | 'Rest';
@@ -19,7 +19,7 @@ function workoutLength(ms: number) {
   );
 }
 
-export default function useInterval(active: boolean, sound: boolean, enteredAt: number) {
+export default function useInterval(active: boolean, enteredAt: number) {
   const [work, setWork] = useState<Duration>({ amount: 20, unit: 'sec' });
   const [rest, setRest] = useState<Duration>({ amount: 10, unit: 'sec' });
   const [rounds, setRounds] = useState(8);
@@ -27,14 +27,15 @@ export default function useInterval(active: boolean, sound: boolean, enteredAt: 
   const workMs = toMilliseconds(work);
   const restMs = toMilliseconds(rest);
   const shortPhase = workMs <= 1000 || (restMs > 0 && restMs <= 1000);
+  const cycle = workMs + restMs;
+  const total = rounds * cycle;
   const clock = useTimerEngine(enteredAt, {
+    finishAt: total,
     workMs,
     restMs,
     step: active && shortPhase ? 100 : 1000,
     backgroundStep: 1000,
   });
-  const cycle = workMs + restMs;
-  const total = rounds * cycle;
   const round = Math.min(rounds, Math.floor(clock.elapsed / cycle) + 1);
   const inCycle = clock.elapsed % cycle;
   const isWork = inCycle < workMs;
@@ -45,18 +46,19 @@ export default function useInterval(active: boolean, sound: boolean, enteredAt: 
   const phase = restMs === 0 ? 'Work' : complete ? 'Rest' : ready ? previewPhase : activePhase;
   const phaseDuration = phase === 'Work' ? workMs : restMs;
   const remaining = complete ? 0 : ready ? phaseDuration : (isWork ? workMs : cycle) - inCycle;
-  const previousPhase = useRef(isWork);
+  const previousPhase = useRef({ isWork, round });
 
   useEffect(() => {
     if (isRunning && complete) {
       stopAt(total);
-      if (sound) playComplete();
+      playCue('finish');
       hapticSuccess();
-    } else if (isRunning && previousPhase.current !== isWork) {
-      hapticNudge();
+    } else if (isRunning && (previousPhase.current.isWork !== isWork || previousPhase.current.round !== round)) {
+      playCue(isWork ? 'work' : 'rest');
+      if (previousPhase.current.isWork !== isWork) hapticNudge();
     }
-    previousPhase.current = isWork;
-  }, [isRunning, complete, isWork, total, sound, stopAt]);
+    previousPhase.current = { isWork, round };
+  }, [isRunning, complete, isWork, round, total, stopAt]);
 
   if (!active) return null;
   const state = complete
@@ -84,7 +86,7 @@ export default function useInterval(active: boolean, sound: boolean, enteredAt: 
         if (isRunning) clock.pause();
         else {
           setPreviewPhase('Work');
-          if (sound) prepareAudio();
+          prepareAudio();
           clock.start();
         }
       }}
