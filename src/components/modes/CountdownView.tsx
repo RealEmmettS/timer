@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useTimerEngine } from '@/hooks/useTimerEngine';
 import { TimerDisplay } from '@/components/TimerDisplay';
 import { DurationField, toMilliseconds, type Duration } from '@/components/shared/DurationField';
-import { playComplete, prepareAudio } from '@/utils/audio';
+import { playCue, prepareAudio } from '@/utils/audio';
 import { hapticSelection, hapticSuccess } from '@/utils/haptics';
 
-export default function useCountdown(active: boolean, sound: boolean, enteredAt: number) {
+export default function useCountdown(active: boolean, enteredAt: number) {
   const [setting, setSetting] = useState<Duration>({ amount: 5, unit: 'min' });
   const duration = toMilliseconds(setting);
   const clock = useTimerEngine(enteredAt, {
@@ -20,10 +20,10 @@ export default function useCountdown(active: boolean, sound: boolean, enteredAt:
     if (remaining > 0 || (!clock.elapsed && !clock.isRunning)) signaled.current = false;
     if (remaining <= 0 && clock.isRunning && !signaled.current) {
       signaled.current = true;
-      if (sound) playComplete();
+      playCue('finish');
       hapticSuccess();
     }
-  }, [remaining, clock.isRunning, clock.elapsed, sound]);
+  }, [remaining, clock.isRunning, clock.elapsed]);
   if (!active) return null;
   return (
     <TimerDisplay
@@ -49,7 +49,7 @@ export default function useCountdown(active: boolean, sound: boolean, enteredAt:
       onToggle={() => {
         if (clock.isRunning) clock.pause();
         else {
-          if (sound) prepareAudio();
+          prepareAudio();
           clock.start();
         }
       }}

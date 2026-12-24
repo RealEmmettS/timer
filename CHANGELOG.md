@@ -2,6 +2,13 @@
 
 All notable changes to the "SHAUGHV Timer" project will be documented in this file.
 
+## [2026-12-24]
+
+### Added
+- One animated sound control cycles from Muted through Alerts, Clock and Café. It starts muted on each visit.
+- Finishes, laps, work and rest transitions, and elapsed hours have distinct cues. The tick follows the visible watch.
+- Café shuffles 30 overlapping room variations over continuous rain. Pausing stops the watch while the café stays audible.
+
 ## [2026-03-19]
 
 ### Added

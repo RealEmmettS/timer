@@ -72,7 +72,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .tools svg, .play-icon svg { grid-area: 1 / 1; }
 .tools .sun { opacity: var(--sun); transform: rotate(calc(var(--moon) * -65deg)); }
 .tools .moon { opacity: var(--moon); transform: rotate(calc(var(--sun) * 65deg)); }
-.tools [aria-pressed="false"] .sound-on, .tools [aria-pressed="true"] .sound-off,
 .play-icon[data-playing="true"] svg:first-child, .play-icon[data-playing="false"] svg:last-child {
   opacity: 0; transform: scale(.62) rotate(-16deg);
 }

@@ -1,7 +1,9 @@
-import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Flag, Pause, Play, RotateCcw } from 'lucide-react';
 import { hapticMedium, hapticRigid, hapticSoft, hapticWarning } from '@/utils/haptics';
 
+import { tickWatch } from '@/utils/audio';
+import { shouldTick, type WatchReading } from '@/utils/soundTiming';
 import { Readout, Roller } from './Readout';
 import { Panel } from './Panel';
 import type { Mode } from '../shared/ModeSwitcher';
@@ -57,6 +59,15 @@ export function TimerDisplay({
 }: Props) {
   const dial = useRef<DialHandle>(null);
   const time = formatTime(ms, fraction, !fraction && !overtime);
+  const reading = useRef<WatchReading | undefined>(undefined);
+  const phase = interval && interval.round + interval.phase;
+  const seconds = (fraction || overtime ? Math.floor : Math.ceil)(ms / 1000);
+  useLayoutEffect(() => {
+    const next = { mode, seconds, phase, elapsed, running: isRunning && !complete };
+    if (shouldTick(reading.current, next)) tickWatch();
+    reading.current = next;
+  }, [mode, seconds, phase, elapsed, isRunning, complete]);
+
   const action = isRunning ? 'Pause' : complete ? 'Done' : elapsed ? 'Resume' : 'Start';
   const toggle = () => {
     if (complete) return;

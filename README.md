@@ -9,9 +9,24 @@ A countdown, stopwatch, and interval timer for the browser. Each mode keeps its 
 - Work and rest each accept seconds, minutes, or hours. Editing a phase previews its dial and updates the workout total across all rounds. Each phase keeps its own scale while running. The chime respects the sound control, including while another mode is open.
 - Space starts or pauses the visible timer when the page itself has focus. Timers support light and dark themes, reduced motion, and touch.
 
+## Sound
+
+Each visit starts muted. Press the sound button beside the theme control to cycle through the settings. Space or Enter also works when that button has focus.
+
+| Setting | What plays |
+| --- | --- |
+| Muted | Silence, including at the finish |
+| Alerts | Finishes, laps, work and rest changes, and every hour of running time |
+| Clock | Alerts and a tick as each second changes on the visible watch |
+| Café | Clock plus a rainy coffeehouse that keeps playing during pauses |
+
+The countdown continues ticking in overtime. At a finish that coincides with an hour mark, only the finish bell sounds. Each timer tracks its own hours, excluding pauses. Start, pause, resume and reset stay quiet.
+
+The original sounds were made with OpenAI Sound. Selecting Café loads rain and a shuffled sequence of 30 variations recorded from the same listening perspective. Each plays once per cycle, with about eight seconds of overlap at each transition. Only the current and upcoming rooms need to be in memory. Playback uses the files in `public/sounds` and requires no generation service.
+
 ## Development
 
-Run `npm ci`, then `npm run dev`. Check changes with `npm run lint` and `npm run build`. Run the scale and worker tests with `node --test tests/timer.test.mjs` on Node 24.
+Run `npm ci`, then `npm run dev`. Check changes with `npm run lint` and `npm run build`. Run the sound, scale and worker tests with `node --test tests/*.test.mjs` on Node 24.
 
 ## Timing and motion
 
